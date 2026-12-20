@@ -198,8 +198,19 @@ docker build -f worker/Dockerfile.lambda -t report-generator-worker-lambda .
 
 Na função, configure o trigger SQS com **Report batch item failures** habilitado (o handler devolve `batchItemFailures`), `batchSize` pequeno e timeout maior que o visibility timeout da fila. Em Lambda o pool de conexões do banco usa `NullPool` automaticamente. Limites: 15 min por execução e cold start; para relatórios longos prefira ECS/Fargate. Redis/Postgres em VPC exigem NAT ou VPC endpoints.
 
-## Próximos passos
+## Pendências e próximos passos
 
-- Backend gerenciado de métricas/traces em produção (o tracing OTLP já é opcional via variável de ambiente).
-- Mais provedores de relatório e retenção/limpeza automática de relatórios antigos.
+### Dependem de uma conta AWS (não executado ainda)
+- `terraform apply` para criar ECR, S3, SQS/DLQ, alarmes e dashboard.
+- Primeiro deploy na EC2 e execução do CD no GitHub Actions.
 - Autoscaling real (métricas de CPU/fila) em vez de réplicas fixas.
+- Backend gerenciado de métricas/traces em produção (hoje o tracing OTLP é opcional).
+
+### Backlog de produto
+- Mais tipos de relatório e fontes de dados.
+- Retenção/limpeza automática de relatórios antigos (S3 + banco).
+- Backend gerenciado de observabilidade.
+
+### Decisões pendentes
+- Adicionar um `LICENSE` ao repositório.
+- Configurar os secrets/variables do GitHub para o CD: `AWS_ROLE_ARN`, `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY` e `ENABLE_EC2_DEPLOY=true`.
