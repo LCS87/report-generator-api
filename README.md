@@ -1,5 +1,7 @@
 # report-generator-api
 
+[![CI](https://github.com/LCS87/report-generator-api/actions/workflows/ci.yml/badge.svg)](https://github.com/LCS87/report-generator-api/actions/workflows/ci.yml)
+
 API de geração assíncrona de relatórios: o cliente pede o relatório, o processamento pesado roda em um worker fora do request HTTP, e o resultado fica no S3 para download por URL assinada.
 
 **Stack:** FastAPI · PostgreSQL · Redis · SQS · S3 · Docker Compose · LocalStack (dev) · AWS (prod) · pytest · Alembic
@@ -120,10 +122,24 @@ EC2_HOST=ec2-user@1.2.3.4 KEY_FILE=~/.ssh/minha-chave.pem ./scripts/deploy_ec2.s
 
 O script envia o código via `rsync` e sobe o compose no servidor. Em produção, o ideal é o CI buildar a imagem, publicar no ECR e a EC2 apenas fazer `pull`.
 
+## CI/CD (GitHub Actions)
+
+| Workflow | Gatilho | O que faz |
+|----------|---------|-----------|
+| `ci.yml` | push em `main` e pull requests | ruff + pytest e build das imagens da API e do worker (sem push) |
+| `cd.yml` | push em `main` (ou manual) | build e push das imagens para o ECR com tag `latest` e `github.sha` |
+
+O CD usa **OIDC** (sem chaves estáticas). Configure no repositório:
+
+- Secret `AWS_ROLE_ARN`: role com trust policy para o provedor OIDC do GitHub e permissão de push no ECR.
+- Variables (opcionais): `AWS_REGION`, `ECR_API_REPOSITORY`, `ECR_WORKER_REPOSITORY`.
+
+Pré-requisitos na AWS: os repositórios ECR precisam existir antes do primeiro push.
+
 ## Próximos passos
 
 - Autenticação (`users` + JWT/API key) e autorização por dono do relatório.
 - Mais tipos de relatório (Excel/PDF) e geração em streaming para volumes grandes.
 - Métricas (Prometheus/CloudWatch), logs estruturados e tracing.
-- CI/CD com GitHub Actions (lint, testes, build, push para ECR) e Terraform para a infra.
+- Deploy contínuo: da ECR para EC2/ECS no CD e infraestrutura com Terraform.
 - Worker como Lambda container *ou* ECS/Fargate (Lambda tem limite de 15 min e cold start).
