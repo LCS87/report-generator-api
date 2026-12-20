@@ -1,15 +1,29 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
+from api.app.core.observability import setup_observability
 from api.app.routers import auth, health, reports, websocket
 from shared.config import get_settings
+from shared.logging import configure_logging
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    configure_logging()
+    yield
+
 
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     description="API de geração assíncrona de relatórios (FastAPI + Postgres + Redis + SQS/S3).",
+    lifespan=lifespan,
 )
+
+setup_observability(app)
 
 app.include_router(health.router)
 app.include_router(auth.router)

@@ -6,6 +6,7 @@ pydantic-settings>=2.5,<3
 redis>=5.0,<6
 boto3>=1.35,<2
 alembic>=1.13,<2
+prometheus-fastapi-instrumentator>=8,<9
 pyjwt>=2.9,<3
 pwdlib[argon2]>=0.2,<1
 python-multipart>=0.0.9,<1
