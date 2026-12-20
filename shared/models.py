@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, Uuid, func
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, Uuid, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from shared.db import Base
@@ -12,6 +12,18 @@ report_status_enum = Enum(
     name="report_status",
     values_callable=lambda enum: [item.value for item in enum],
 )
+
+
+class User(Base):
+    """Usuário autenticado da API."""
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    hashed_password: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class ReportType(Base):
@@ -31,6 +43,9 @@ class ReportRequest(Base):
     __tablename__ = "report_requests"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id"), index=True, default=None
+    )
     report_type_id: Mapped[int] = mapped_column(ForeignKey("report_types.id"))
     status: Mapped[ReportStatus] = mapped_column(
         report_status_enum,
@@ -48,3 +63,4 @@ class ReportRequest(Base):
     )
 
     report_type: Mapped[ReportType] = relationship(lazy="joined")
+    user: Mapped[User | None] = relationship(lazy="joined")

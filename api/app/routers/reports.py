@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
 from api.app.core.deps import DbSession
+from api.app.core.security import CurrentUser
 from api.app.schemas.report import (
     ReportDownloadResponse,
     ReportGenerateRequest,
@@ -21,6 +22,21 @@ from shared.models import ReportRequest, ReportType
 router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
 
 
+def _get_own_report(session: DbSession, task_id: UUID, user_id: UUID) -> ReportRequest:
+    """Busca por id E dono: um usuário nunca acessa o relatório de outro."""
+    report_request = session.scalar(
+        select(ReportRequest).where(
+            ReportRequest.id == task_id,
+            ReportRequest.user_id == user_id,
+        )
+    )
+    if report_request is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Relatório não encontrado"
+        )
+    return report_request
+
+
 @router.post(
     "/generate",
     response_model=ReportGenerateResponse,
@@ -29,6 +45,7 @@ router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
 async def generate_report(
     payload: ReportGenerateRequest,
     session: DbSession,
+    current_user: CurrentUser,
 ) -> ReportGenerateResponse:
     report_type = session.scalar(select(ReportType).where(ReportType.slug == payload.report_type))
     if report_type is None:
@@ -37,7 +54,11 @@ async def generate_report(
             detail=f"Tipo de relatório '{payload.report_type}' não encontrado",
         )
 
-    report_request = ReportRequest(report_type_id=report_type.id, status=ReportStatus.QUEUED)
+    report_request = ReportRequest(
+        user_id=current_user.id,
+        report_type_id=report_type.id,
+        status=ReportStatus.QUEUED,
+    )
     session.add(report_request)
     session.commit()
     session.refresh(report_request)
@@ -61,12 +82,9 @@ async def generate_report(
 async def get_report_status(
     task_id: UUID,
     session: DbSession,
+    current_user: CurrentUser,
 ) -> ReportStatusResponse:
-    report_request = session.get(ReportRequest, task_id)
-    if report_request is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Relatório não encontrado"
-        )
+    report_request = _get_own_report(session, task_id, current_user.id)
 
     progress = await read_progress(str(task_id))
     file_url = f"/api/v1/reports/{task_id}/download" if report_request.s3_key else None
@@ -84,12 +102,9 @@ async def get_report_status(
 async def download_report(
     task_id: UUID,
     session: DbSession,
+    current_user: CurrentUser,
 ) -> ReportDownloadResponse:
-    report_request = session.get(ReportRequest, task_id)
-    if report_request is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Relatório não encontrado"
-        )
+    report_request = _get_own_report(session, task_id, current_user.id)
     if report_request.status != ReportStatus.COMPLETED or not report_request.s3_key:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

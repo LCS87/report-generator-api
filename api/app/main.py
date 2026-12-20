@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from api.app.routers import health, reports, websocket
+from api.app.routers import auth, health, reports, websocket
 from shared.config import get_settings
 
 settings = get_settings()
@@ -12,5 +12,6 @@ app = FastAPI(
 )
 
 app.include_router(health.router)
+app.include_router(auth.router)
 app.include_router(reports.router)
 app.include_router(websocket.router)

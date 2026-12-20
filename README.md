@@ -33,6 +33,7 @@ Decisões importantes:
 - **Idempotência**: o SQS entrega *ao menos uma vez*; o worker ignora mensagens de pedidos já concluídos.
 - **Retry + DLQ**: falha volta para a fila até 3 tentativas; depois vai para a DLQ.
 - **URL assinada sob demanda**: nunca é salva no banco (ela expira).
+- **Autenticação JWT** (argon2 para senhas) e relatórios sempre filtrados pelo dono (`user_id`).
 - **`shared/`**: config, modelos e clientes AWS usados pela API, worker, scripts e Alembic, evitando duplicação.
 
 ## Estrutura
@@ -41,8 +42,8 @@ Decisões importantes:
 report-generator-api/
 ├── api/                 # serviço FastAPI
 │   └── app/
-│       ├── core/        # dependências (DB) e cliente Redis async
-│       ├── routers/     # health, reports, websocket
+│       ├── core/        # dependências (DB), Redis async e segurança (JWT/senha)
+│       ├── routers/     # health, auth, reports, websocket
 │       ├── schemas/     # modelos Pydantic
 │       └── services/    # fila, storage, progresso
 ├── worker/              # consumidor SQS
@@ -70,27 +71,37 @@ docker compose -f infra/docker-compose.yml exec api python -m scripts.seed_data
 Fluxo de teste:
 
 ```bash
+# 0. criar usuário e obter o token
+curl -X POST http://localhost:8000/api/v1/auth/register \
+  -H "Content-Type: application/json" -d '{"email": "demo@example.com", "password": "senha12345"}'
+
+TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/token \
+  -d "username=demo@example.com&password=senha12345" | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+
 # 1. pedir relatório
 curl -X POST http://localhost:8000/api/v1/reports/generate \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" -d '{"report_type": "sales_csv"}'
 
 # 2. consultar status (use o task_id retornado)
-curl http://localhost:8000/api/v1/reports/<task_id>/status
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/v1/reports/<task_id>/status
 
 # 3. baixar quando concluído
-curl http://localhost:8000/api/v1/reports/<task_id>/download
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/v1/reports/<task_id>/download
 ```
 
-WebSocket: `ws://localhost:8000/ws/<task_id>` recebe `{status, progress}` em tempo real.
+WebSocket: `ws://localhost:8000/ws/<task_id>?token=<jwt>` recebe `{status, progress}` em tempo real.
 
 ## Endpoints
 
 | Método | Rota | Descrição |
 |--------|------|-----------|
-| POST | `/api/v1/reports/generate` | Solicita a geração (202) |
-| GET | `/api/v1/reports/{task_id}/status` | Status + progresso |
-| GET | `/api/v1/reports/{task_id}/download` | URL assinada (409 se não estiver pronto) |
-| WS | `/ws/{task_id}` | Progresso em tempo real (Pub/Sub) |
+| POST | `/api/v1/auth/register` | Cria usuário (201) |
+| POST | `/api/v1/auth/token` | Login (form `username`/`password`) → JWT |
+| POST | `/api/v1/reports/generate` | Solicita a geração (202) 🔒 |
+| GET | `/api/v1/reports/{task_id}/status` | Status + progresso 🔒 |
+| GET | `/api/v1/reports/{task_id}/download` | URL assinada (409 se não estiver pronto) 🔒 |
+| WS | `/ws/{task_id}?token=` | Progresso em tempo real (Pub/Sub) 🔒 |
 | GET | `/health/live` | Processo vivo |
 | GET | `/health/ready` | DB e Redis acessíveis |
 
@@ -138,7 +149,7 @@ Pré-requisitos na AWS: os repositórios ECR precisam existir antes do primeiro 
 
 ## Próximos passos
 
-- Autenticação (`users` + JWT/API key) e autorização por dono do relatório.
+- Testes do worker (idempotência, retry, DLQ) e testes de integração ponta a ponta.
 - Mais tipos de relatório (Excel/PDF) e geração em streaming para volumes grandes.
 - Métricas (Prometheus/CloudWatch), logs estruturados e tracing.
 - Deploy contínuo: da ECR para EC2/ECS no CD e infraestrutura com Terraform.
