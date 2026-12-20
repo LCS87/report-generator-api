@@ -7,3 +7,5 @@ select = ["E", "F", "I", "B", "BLE", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: requer Postgres, Redis e LocalStack reais"]
+addopts = "-m 'not integration'"
