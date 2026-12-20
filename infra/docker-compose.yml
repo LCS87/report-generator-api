@@ -1,0 +1,108 @@
+name: report-generator
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: reports
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d reports"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  localstack:
+    image: localstack/localstack:3
+    ports:
+      - "4566:4566"
+    environment:
+      SERVICES: s3,sqs
+      DEBUG: "0"
+    volumes:
+      - localstack_data:/var/lib/localstack
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Roda uma vez: cria as filas (com DLQ) e o bucket no LocalStack.
+  localstack-init:
+    image: amazon/aws-cli:latest
+    entrypoint: ["bash", "/init.sh"]
+    environment:
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      SQS_QUEUE_NAME: report-generation-queue
+      S3_BUCKET: report-outputs
+    volumes:
+      - ./localstack_init.sh:/init.sh:ro
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    environment: &app_env
+      ENVIRONMENT: local
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/reports
+      REDIS_URL: redis://redis:6379/0
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SQS_ENDPOINT_URL: http://localstack:4566
+      SQS_QUEUE_NAME: report-generation-queue
+      S3_ENDPOINT_URL: http://localstack:4566
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:4566
+      S3_BUCKET: report-outputs
+    ports:
+      - "8000:8000"
+    volumes:
+      # Dev com hot reload; em produção remova e use a imagem imutável.
+      - ..:/app
+    command: sh -c "alembic upgrade head && uvicorn api.app.main:app --host 0.0.0.0 --port 8000 --reload"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      localstack-init:
+        condition: service_completed_successfully
+
+  worker:
+    build:
+      context: ..
+      dockerfile: worker/Dockerfile
+    environment: *app_env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      localstack-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  localstack_data:

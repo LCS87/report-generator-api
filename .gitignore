@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Ferramentas
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Ambiente / segredos
+.env
+*.db
+*.sqlite3
+
+# Artefatos
+dist/
+build/
+reports/
+
+# IDE
+.idea/
+.vscode/

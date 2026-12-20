@@ -1,0 +1,103 @@
+import asyncio
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select
+
+from api.app.core.deps import DbSession
+from api.app.schemas.report import (
+    ReportDownloadResponse,
+    ReportGenerateRequest,
+    ReportGenerateResponse,
+    ReportStatusResponse,
+)
+from api.app.services.progress import read_progress
+from api.app.services.queue import enqueue_report
+from api.app.services.storage import generate_presigned_url
+from shared.config import get_settings
+from shared.enums import ReportStatus
+from shared.models import ReportRequest, ReportType
+
+router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
+
+
+@router.post(
+    "/generate",
+    response_model=ReportGenerateResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def generate_report(
+    payload: ReportGenerateRequest,
+    session: DbSession,
+) -> ReportGenerateResponse:
+    report_type = session.scalar(select(ReportType).where(ReportType.slug == payload.report_type))
+    if report_type is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Tipo de relatório '{payload.report_type}' não encontrado",
+        )
+
+    report_request = ReportRequest(report_type_id=report_type.id, status=ReportStatus.QUEUED)
+    session.add(report_request)
+    session.commit()
+    session.refresh(report_request)
+
+    try:
+        # boto3 é síncrono: não bloqueie o event loop.
+        await asyncio.to_thread(enqueue_report, str(report_request.id))
+    except Exception as exc:
+        report_request.status = ReportStatus.FAILED
+        report_request.error_message = f"Falha ao enfileirar: {exc}"[:1000]
+        session.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Não foi possível enfileirar o relatório",
+        ) from exc
+
+    return ReportGenerateResponse(task_id=report_request.id, status=report_request.status)
+
+
+@router.get("/{task_id}/status", response_model=ReportStatusResponse)
+async def get_report_status(
+    task_id: UUID,
+    session: DbSession,
+) -> ReportStatusResponse:
+    report_request = session.get(ReportRequest, task_id)
+    if report_request is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Relatório não encontrado"
+        )
+
+    progress = await read_progress(str(task_id))
+    file_url = f"/api/v1/reports/{task_id}/download" if report_request.s3_key else None
+
+    return ReportStatusResponse(
+        task_id=report_request.id,
+        status=report_request.status,
+        progress=progress.get("progress", 0),
+        file_url=file_url,
+        error_message=report_request.error_message,
+    )
+
+
+@router.get("/{task_id}/download", response_model=ReportDownloadResponse)
+async def download_report(
+    task_id: UUID,
+    session: DbSession,
+) -> ReportDownloadResponse:
+    report_request = session.get(ReportRequest, task_id)
+    if report_request is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Relatório não encontrado"
+        )
+    if report_request.status != ReportStatus.COMPLETED or not report_request.s3_key:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Relatório ainda não está disponível para download",
+        )
+
+    url = await asyncio.to_thread(generate_presigned_url, report_request.s3_key)
+    return ReportDownloadResponse(
+        download_url=url,
+        expires_in=get_settings().presigned_url_ttl_seconds,
+    )

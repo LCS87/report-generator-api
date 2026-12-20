@@ -1,0 +1,9 @@
+[tool.ruff]
+line-length = 100
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "BLE", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
