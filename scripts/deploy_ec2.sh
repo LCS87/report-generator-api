@@ -30,7 +30,9 @@ ssh -i "$KEY_FILE" "$EC2_HOST" \
    aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REGISTRY
    cd $APP_DIR/infra
    ECR_REGISTRY=$ECR_REGISTRY IMAGE_TAG=$IMAGE_TAG docker compose -f docker-compose.prod.yml pull
+   # Migração roda uma vez, antes de subir as réplicas da API.
+   ECR_REGISTRY=$ECR_REGISTRY IMAGE_TAG=$IMAGE_TAG docker compose -f docker-compose.prod.yml run --rm --no-deps api alembic upgrade head
    ECR_REGISTRY=$ECR_REGISTRY IMAGE_TAG=$IMAGE_TAG docker compose -f docker-compose.prod.yml up -d
    docker compose -f docker-compose.prod.yml ps"
 
-echo "Deploy concluído: http://${EC2_HOST#*@}:8000"
+echo "Deploy concluído: http://${EC2_HOST#*@}"

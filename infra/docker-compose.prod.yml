@@ -4,13 +4,20 @@ name: report-generator-prod
 # Requer um .env ao lado deste arquivo com as variáveis da aplicação
 # (DATABASE_URL, REDIS_URL, AWS_*, SQS_*, S3_*, JWT_SECRET_KEY...) e
 # ECR_REGISTRY/IMAGE_TAG definidos no ambiente do docker compose.
+#
+# API roda em réplicas atrás do nginx (porta 80). Migrações são executadas uma
+# única vez antes do "up" (ver scripts/deploy_ec2.sh e o job deploy do cd.yml):
+#   docker compose -f docker-compose.prod.yml run --rm --no-deps api alembic upgrade head
 services:
   api:
     image: ${ECR_REGISTRY}/report-generator-api:${IMAGE_TAG:-latest}
+    command: ["uvicorn", "api.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     env_file:
       - .env
-    ports:
-      - "8000:8000"
+    expose:
+      - "8000"
+    deploy:
+      replicas: 2
     restart: unless-stopped
     healthcheck:
       test:
@@ -24,4 +31,14 @@ services:
     image: ${ECR_REGISTRY}/report-generator-worker:${IMAGE_TAG:-latest}
     env_file:
       - .env
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api
     restart: unless-stopped

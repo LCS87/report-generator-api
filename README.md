@@ -116,6 +116,7 @@ Tipos de relatório disponíveis após o seed: `sales_csv`, `sales_xlsx`, `sales
 - **Métricas Prometheus** em `/metrics` (requests, latência, status) via `prometheus-fastapi-instrumentator`.
 - **`X-Request-ID`**: aceito do cliente ou gerado, devolvido no header e em todos os logs do request.
 - **Logs em JSON** (uma linha por evento) na API e no worker, com campos extras (`request_id`, `task_id`, `duration_ms`...).
+- **Tracing OpenTelemetry** (FastAPI, SQLAlchemy, Redis e boto3) exportado via OTLP quando `OTEL_EXPORTER_OTLP_ENDPOINT` está definido. No compose local o Jaeger está em http://localhost:16686.
 
 ## Testes
 
@@ -148,7 +149,7 @@ alembic revision --autogenerate -m "descrição"
 
 ## Deploy na EC2
 
-O deploy usa imagens publicadas no ECR (`infra/docker-compose.prod.yml`). No servidor, configure `infra/.env` (base em `infra/.env.prod.example`).
+O deploy usa imagens publicadas no ECR. A API roda em **2 réplicas atrás do nginx** (porta 80, com WebSocket), e as migrações rodam uma única vez antes do `up`. No servidor, configure `infra/.env` (base em `infra/.env.prod.example`).
 
 ```bash
 EC2_HOST=ec2-user@1.2.3.4 \
@@ -172,12 +173,12 @@ O CD usa **OIDC** (sem chaves estáticas). Configure no repositório:
 
 ## Terraform
 
-Infraestrutura base (ECR, S3 e SQS com DLQ) em `infra/terraform`:
+Infraestrutura base (ECR, S3, SQS com DLQ) e observabilidade (alarmes de DLQ/fila parada + dashboard CloudWatch) em `infra/terraform`:
 
 ```bash
 cd infra/terraform
 terraform init
-terraform plan
+terraform plan -var="alert_email=voce@example.com"
 terraform apply
 ```
 
@@ -194,6 +195,6 @@ Na função, configure o trigger SQS com **Report batch item failures** habilita
 
 ## Próximos passos
 
-- Tracing distribuído (OpenTelemetry) e dashboards/alarmes de métricas.
+- Tracing distribuído já ligado via OTLP; falta um backend de métricas/traces gerenciado em produção.
 - Mais provedores de relatório e limites de paginação/streaming para volumes grandes.
-- Deploy de múltiplas instâncias da API (hoje o WebSocket depende de Redis Pub/Sub, já pronto para escala horizontal).
+- Autoscaling real (métricas de CPU/fila) em vez de réplicas fixas.

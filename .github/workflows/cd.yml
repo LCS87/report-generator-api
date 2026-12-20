@@ -85,5 +85,8 @@ jobs:
               | docker login --username AWS --password-stdin "$ECR_REGISTRY"
             ECR_REGISTRY="$ECR_REGISTRY" IMAGE_TAG="$IMAGE_TAG" \
               docker compose -f docker-compose.prod.yml pull
+            # Migração uma vez, antes das réplicas da API.
+            ECR_REGISTRY="$ECR_REGISTRY" IMAGE_TAG="$IMAGE_TAG" \
+              docker compose -f docker-compose.prod.yml run --rm --no-deps api alembic upgrade head
             ECR_REGISTRY="$ECR_REGISTRY" IMAGE_TAG="$IMAGE_TAG" \
               docker compose -f docker-compose.prod.yml up -d
