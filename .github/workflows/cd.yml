@@ -21,6 +21,8 @@ env:
 jobs:
   push-images:
     runs-on: ubuntu-latest
+    outputs:
+      registry: ${{ steps.ecr.outputs.registry }}
     steps:
       - uses: actions/checkout@v4
 
@@ -59,3 +61,29 @@ jobs:
             ${{ steps.ecr.outputs.registry }}/${{ env.ECR_WORKER_REPOSITORY }}:latest
           cache-from: type=gha,scope=worker
           cache-to: type=gha,mode=max,scope=worker
+
+  deploy-ec2:
+    needs: push-images
+    # Ligue com a variable ENABLE_EC2_DEPLOY=true quando a EC2 estiver configurada.
+    if: vars.ENABLE_EC2_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    env:
+      ECR_REGISTRY: ${{ needs.push-images.outputs.registry }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - name: Atualizar containers na EC2
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: ECR_REGISTRY,IMAGE_TAG,AWS_REGION
+          script: |
+            set -e
+            cd ~/report-generator-api/infra
+            aws ecr get-login-password --region "$AWS_REGION" \
+              | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+            ECR_REGISTRY="$ECR_REGISTRY" IMAGE_TAG="$IMAGE_TAG" \
+              docker compose -f docker-compose.prod.yml pull
+            ECR_REGISTRY="$ECR_REGISTRY" IMAGE_TAG="$IMAGE_TAG" \
+              docker compose -f docker-compose.prod.yml up -d

@@ -1,0 +1,27 @@
+name: report-generator-prod
+
+# Deploy na EC2 usando imagens publicadas no ECR (sem build no servidor).
+# Requer um .env ao lado deste arquivo com as variáveis da aplicação
+# (DATABASE_URL, REDIS_URL, AWS_*, SQS_*, S3_*, JWT_SECRET_KEY...) e
+# ECR_REGISTRY/IMAGE_TAG definidos no ambiente do docker compose.
+services:
+  api:
+    image: ${ECR_REGISTRY}/report-generator-api:${IMAGE_TAG:-latest}
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    image: ${ECR_REGISTRY}/report-generator-worker:${IMAGE_TAG:-latest}
+    env_file:
+      - .env
+    restart: unless-stopped
