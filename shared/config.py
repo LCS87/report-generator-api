@@ -30,6 +30,7 @@ class Settings(BaseSettings):
 
     presigned_url_ttl_seconds: int = 900
     task_ttl_seconds: int = 3600
+    report_rows: int = 10_000
 
     jwt_secret_key: str = "dev-secret-change-me-0123456789abcdef"
     jwt_algorithm: str = "HS256"

@@ -12,7 +12,13 @@ def _client_kwargs() -> dict:
         "region_name": settings.aws_region,
         "aws_access_key_id": settings.aws_access_key_id,
         "aws_secret_access_key": settings.aws_secret_access_key,
-        "config": Config(retries={"max_attempts": 3, "mode": "standard"}),
+        "config": Config(
+            retries={"max_attempts": 3, "mode": "standard"},
+            # O botocore novo envia checksum CRC32 por padrão, o que quebra em
+            # serviços S3-compatíveis (LocalStack/MinIO). Só envia quando exigido.
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        ),
     }
 
 

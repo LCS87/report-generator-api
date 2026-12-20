@@ -6,14 +6,15 @@ from pathlib import Path
 from uuid import UUID
 
 from shared.aws import get_queue_url, sqs_client
+from shared.config import get_settings
 from shared.db import SessionLocal, engine
 from shared.enums import ReportStatus
 from shared.logging import configure_logging
 from shared.models import ReportRequest
 from shared.tracing import configure_tracing
 from worker.src.progress_tracker import update_progress
-from worker.src.report_generator import EXTENSIONS, generate_report
-from worker.src.s3_handler import upload_file
+from worker.src.report_generator import EXTENSIONS, generate_report, write_sales_csv
+from worker.src.s3_handler import S3MultipartWriter, upload_file
 
 configure_logging()
 configure_tracing("report-generator-worker", engine=engine)
@@ -53,20 +54,27 @@ def process_message(body: str) -> bool:
         try:
             update_progress(task_id, status=ReportStatus.PROCESSING.value, progress=0)
 
-            with tempfile.TemporaryDirectory() as tmp_dir:
-                report_type = report_request.report_type.slug
-                extension = EXTENSIONS.get(report_type, ".dat")
-                destination = Path(tmp_dir) / f"{task_id}{extension}"
-                generate_report(
-                    report_type,
-                    destination,
-                    lambda progress: update_progress(
-                        task_id, status=ReportStatus.PROCESSING.value, progress=progress
-                    ),
+            report_type = report_request.report_type.slug
+            extension = EXTENSIONS.get(report_type, ".dat")
+            s3_key = f"reports/{task_id}{extension}"
+            rows = get_settings().report_rows
+
+            def report_progress(progress: int) -> None:
+                update_progress(
+                    task_id, status=ReportStatus.PROCESSING.value, progress=progress
                 )
-                s3_key = f"reports/{task_id}{extension}"
-                upload_file(destination, s3_key)
-                file_size = destination.stat().st_size
+
+            if extension == ".csv":
+                # CSV em streaming direto para o S3: sem arquivo temporário em disco.
+                with S3MultipartWriter(s3_key) as writer:
+                    write_sales_csv(writer, report_progress, rows)
+                    file_size = writer.bytes_written
+            else:
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    destination = Path(tmp_dir) / f"{task_id}{extension}"
+                    generate_report(report_type, destination, report_progress, rows)
+                    upload_file(destination, s3_key)
+                    file_size = destination.stat().st_size
 
             report_request.status = ReportStatus.COMPLETED
             report_request.s3_key = s3_key

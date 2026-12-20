@@ -33,6 +33,7 @@ Decisões importantes:
 - **Idempotência**: o SQS entrega *ao menos uma vez*; o worker ignora mensagens de pedidos já concluídos.
 - **Retry + DLQ**: falha volta para a fila até 3 tentativas; depois vai para a DLQ.
 - **URL assinada sob demanda**: nunca é salva no banco (ela expira).
+- **CSV em streaming direto para o S3** (multipart), sem arquivo temporário; `REPORT_ROWS` controla o volume gerado.
 - **Autenticação JWT** (argon2 para senhas) e relatórios sempre filtrados pelo dono (`user_id`).
 - **`shared/`**: config, modelos e clientes AWS usados pela API, worker, scripts e Alembic, evitando duplicação.
 
@@ -101,6 +102,7 @@ WebSocket: `ws://localhost:8000/ws/<task_id>?token=<jwt>` recebe `{status, progr
 |--------|------|-----------|
 | POST | `/api/v1/auth/register` | Cria usuário (201) |
 | POST | `/api/v1/auth/token` | Login (form `username`/`password`) → JWT |
+| GET | `/api/v1/reports` | Histórico do usuário, paginado (`limit`/`offset`) 🔒 |
 | POST | `/api/v1/reports/generate` | Solicita a geração (202) 🔒 |
 | GET | `/api/v1/reports/{task_id}/status` | Status + progresso 🔒 |
 | GET | `/api/v1/reports/{task_id}/download` | URL assinada (409 se não estiver pronto) 🔒 |
@@ -196,5 +198,5 @@ Na função, configure o trigger SQS com **Report batch item failures** habilita
 ## Próximos passos
 
 - Tracing distribuído já ligado via OTLP; falta um backend de métricas/traces gerenciado em produção.
-- Mais provedores de relatório e limites de paginação/streaming para volumes grandes.
+- Mais provedores de relatório e retenção/limpeza automática de relatórios antigos.
 - Autoscaling real (métricas de CPU/fila) em vez de réplicas fixas.

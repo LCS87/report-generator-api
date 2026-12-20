@@ -53,12 +53,36 @@ def worker_env(monkeypatch):
 
     monkeypatch.setattr(worker_main, "upload_file", fake_upload)
 
-    yield factory, events, uploads
+    writers: list = []
+
+    class FakeMultipartWriter:
+        def __init__(self, s3_key, **kwargs):
+            self.s3_key = s3_key
+            self.chunks: list[str] = []
+            self.bytes_written = 0
+            self.completed = False
+            writers.append(self)
+
+        def write(self, text: str) -> int:
+            self.chunks.append(text)
+            self.bytes_written += len(text.encode("utf-8"))
+            return len(text)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            self.completed = True
+            return False
+
+    monkeypatch.setattr(worker_main, "S3MultipartWriter", FakeMultipartWriter)
+
+    yield factory, events, uploads, writers
     engine.dispose()
 
 
 def test_process_message_completes(worker_env):
-    factory, events, uploads = worker_env
+    factory, events, _, writers = worker_env
     task_id = _create_request(factory)
 
     assert worker_main.process_message(_message(task_id)) is True
@@ -70,7 +94,9 @@ def test_process_message_completes(worker_env):
         assert request.file_size and request.file_size > 0
         assert request.error_message is None
 
-    assert uploads[0]["s3_key"] == f"reports/{task_id}.csv"
+    assert writers[0].s3_key == f"reports/{task_id}.csv"
+    assert "".join(writers[0].chunks).startswith("order_id,")
+    assert writers[0].completed
     assert events[-1] == {
         "status": "completed",
         "progress": 100,
@@ -80,8 +106,19 @@ def test_process_message_completes(worker_env):
     assert any(event["progress"] not in (0, 100) for event in events)
 
 
+def test_non_csv_uses_temporary_file_and_upload(worker_env):
+    factory, _, uploads, writers = worker_env
+    task_id = _create_request(factory, slug="sales_pdf")
+
+    assert worker_main.process_message(_message(task_id)) is True
+
+    assert writers == []
+    assert uploads[0]["s3_key"] == f"reports/{task_id}.pdf"
+    assert uploads[0]["size"] > 0
+
+
 def test_duplicate_message_is_ignored(worker_env):
-    factory, events, _ = worker_env
+    factory, events, _, _ = worker_env
     task_id = _create_request(factory)
 
     assert worker_main.process_message(_message(task_id)) is True
@@ -93,13 +130,13 @@ def test_duplicate_message_is_ignored(worker_env):
 
 
 def test_failures_retry_then_mark_failed(worker_env, monkeypatch):
-    factory, _, _ = worker_env
+    factory, _, _, _ = worker_env
 
     def boom(local_path, s3_key):
         raise RuntimeError("S3 indisponível")
 
     monkeypatch.setattr(worker_main, "upload_file", boom)
-    task_id = _create_request(factory)
+    task_id = _create_request(factory, slug="sales_pdf")
 
     for attempt in (1, 2):
         assert worker_main.process_message(_message(task_id)) is False
@@ -118,6 +155,6 @@ def test_failures_retry_then_mark_failed(worker_env, monkeypatch):
 
 
 def test_unknown_request_is_discarded(worker_env):
-    _, events, _ = worker_env
+    _, events, _, _ = worker_env
     assert worker_main.process_message(_message(uuid4())) is True
     assert events == []
