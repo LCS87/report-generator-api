@@ -1,8 +1,8 @@
 import asyncio
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, HTTPException, Query, status
+from sqlalchemy import func, select
 
 from api.app.core.deps import DbSession
 from api.app.core.security import CurrentUser
@@ -10,6 +10,8 @@ from api.app.schemas.report import (
     ReportDownloadResponse,
     ReportGenerateRequest,
     ReportGenerateResponse,
+    ReportListItem,
+    ReportListResponse,
     ReportStatusResponse,
 )
 from api.app.services.progress import read_progress
@@ -76,6 +78,41 @@ async def generate_report(
         ) from exc
 
     return ReportGenerateResponse(task_id=report_request.id, status=report_request.status)
+
+
+@router.get("", response_model=ReportListResponse)
+async def list_reports(
+    session: DbSession,
+    current_user: CurrentUser,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> ReportListResponse:
+    """Histórico do usuário, mais recente primeiro, com paginação."""
+    owned = ReportRequest.user_id == current_user.id
+    total = session.scalar(select(func.count()).select_from(ReportRequest).where(owned)) or 0
+    rows = session.scalars(
+        select(ReportRequest)
+        .where(owned)
+        .order_by(ReportRequest.created_at.desc(), ReportRequest.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+
+    return ReportListResponse(
+        items=[
+            ReportListItem(
+                task_id=row.id,
+                report_type=row.report_type.slug,
+                status=row.status,
+                created_at=row.created_at,
+                file_url=f"/api/v1/reports/{row.id}/download" if row.s3_key else None,
+            )
+            for row in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/{task_id}/status", response_model=ReportStatusResponse)
