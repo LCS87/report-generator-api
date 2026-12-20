@@ -9,3 +9,9 @@ variable "project_name" {
   type        = string
   default     = "report-generator"
 }
+
+variable "alert_email" {
+  description = "E-mail para assinar os alarmes do CloudWatch (vazio = sem assinatura)."
+  type        = string
+  default     = ""
+}
