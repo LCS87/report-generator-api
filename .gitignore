@@ -24,3 +24,9 @@ reports/
 # IDE
 .idea/
 .vscode/
+
+# Terraform
+infra/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan

@@ -52,10 +52,10 @@ report-generator-api/
 │   ├── lambda_handler.py # trigger SQS com partial batch
 │   └── src/             # main (loop), geradores, S3, progresso
 ├── shared/              # config, models SQLAlchemy, enums, clientes AWS
-├── infra/               # docker-compose.yml + localstack_init.sh
+├── infra/               # compose dev/prod, localstack_init.sh, terraform/
 ├── migrations/          # Alembic
 ├── scripts/             # seed_data.py, deploy_ec2.sh
-├── tests/               # pytest
+├── tests/               # pytest (integration/ exige serviços reais)
 ├── alembic.ini
 ├── Dockerfile(s) em api/ e worker/
 └── Makefile
@@ -107,8 +107,24 @@ WebSocket: `ws://localhost:8000/ws/<task_id>?token=<jwt>` recebe `{status, progr
 | WS | `/ws/{task_id}?token=` | Progresso em tempo real (Pub/Sub) 🔒 |
 | GET | `/health/live` | Processo vivo |
 | GET | `/health/ready` | DB e Redis acessíveis |
+| GET | `/metrics` | Métricas Prometheus |
 
 Tipos de relatório disponíveis após o seed: `sales_csv`, `sales_xlsx`, `sales_pdf`.
+
+## Observabilidade
+
+- **Métricas Prometheus** em `/metrics` (requests, latência, status) via `prometheus-fastapi-instrumentator`.
+- **`X-Request-ID`**: aceito do cliente ou gerado, devolvido no header e em todos os logs do request.
+- **Logs em JSON** (uma linha por evento) na API e no worker, com campos extras (`request_id`, `task_id`, `duration_ms`...).
+
+## Testes
+
+```bash
+pytest -q                 # unitários (Sem docker, sem serviços)
+pytest -m integration     # fluxo real API -> SQS -> worker -> S3 -> Postgres/Redis
+```
+
+Os testes de integração exigem Postgres, Redis e LocalStack acessíveis (o job `integration` do CI sobe esses serviços, ou use o compose local com as variáveis de ambiente apontando para `localhost`).
 
 ## Desenvolvimento sem Docker
 
@@ -132,25 +148,40 @@ alembic revision --autogenerate -m "descrição"
 
 ## Deploy na EC2
 
-```bash
-EC2_HOST=ec2-user@1.2.3.4 KEY_FILE=~/.ssh/minha-chave.pem ./scripts/deploy_ec2.sh
-```
+O deploy usa imagens publicadas no ECR (`infra/docker-compose.prod.yml`). No servidor, configure `infra/.env` (base em `infra/.env.prod.example`).
 
-O script envia o código via `rsync` e sobe o compose no servidor. Em produção, o ideal é o CI buildar a imagem, publicar no ECR e a EC2 apenas fazer `pull`.
+```bash
+EC2_HOST=ec2-user@1.2.3.4 \
+ECR_REGISTRY=123456789012.dkr.ecr.us-east-1.amazonaws.com \
+IMAGE_TAG=$(git rev-parse --short HEAD) \
+./scripts/deploy_ec2.sh
+```
 
 ## CI/CD (GitHub Actions)
 
 | Workflow | Gatilho | O que faz |
 |----------|---------|-----------|
-| `ci.yml` | push em `main` e pull requests | ruff + pytest e build das imagens da API e do worker (sem push) |
-| `cd.yml` | push em `main` (ou manual) | build e push das imagens para o ECR com tag `latest` e `github.sha` |
+| `ci.yml` | push em `main` e pull requests | ruff + pytest; testes de integração com Postgres/Redis/LocalStack; build das imagens |
+| `cd.yml` | push em `main` (ou manual) | build e push para o ECR (tag `latest` e `github.sha`) e deploy opcional na EC2 |
 
 O CD usa **OIDC** (sem chaves estáticas). Configure no repositório:
 
 - Secret `AWS_ROLE_ARN`: role com trust policy para o provedor OIDC do GitHub e permissão de push no ECR.
 - Variables (opcionais): `AWS_REGION`, `ECR_API_REPOSITORY`, `ECR_WORKER_REPOSITORY`.
+- Para o deploy na EC2: secrets `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY` e a variable `ENABLE_EC2_DEPLOY=true`.
 
-Pré-requisitos na AWS: os repositórios ECR precisam existir antes do primeiro push.
+## Terraform
+
+Infraestrutura base (ECR, S3 e SQS com DLQ) em `infra/terraform`:
+
+```bash
+cd infra/terraform
+terraform init
+terraform plan
+terraform apply
+```
+
+Os nomes de ECR e SQS batem com os defaults da aplicação e do `cd.yml`; o bucket S3 é exposto em `terraform output s3_bucket`.
 
 ## Worker como Lambda (container)
 
@@ -163,7 +194,6 @@ Na função, configure o trigger SQS com **Report batch item failures** habilita
 
 ## Próximos passos
 
-- Testes de integração ponta a ponta (LocalStack + Postgres no CI).
-- Métricas (Prometheus/CloudWatch), logs estruturados e tracing.
-- Deploy contínuo: da ECR para EC2/ECS no CD e infraestrutura com Terraform.
-- Observabilidade de produção e alarmes na DLQ.
+- Tracing distribuído (OpenTelemetry) e dashboards/alarmes de métricas.
+- Mais provedores de relatório e limites de paginação/streaming para volumes grandes.
+- Deploy de múltiplas instâncias da API (hoje o WebSocket depende de Redis Pub/Sub, já pronto para escala horizontal).
