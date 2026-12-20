@@ -100,7 +100,6 @@ def test_list_reports_is_paginated_and_scoped_to_user(client, session_factory, a
     assert second_page["total"] == 3
     assert len(first_page["items"]) == 2
     assert len(second_page["items"]) == 1
-    # Só relatórios do dono, sem repetição entre as páginas.
     returned = {item["task_id"] for item in first_page["items"] + second_page["items"]}
     assert returned == created
 

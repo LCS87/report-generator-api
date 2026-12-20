@@ -41,9 +41,11 @@ Decisões importantes:
 
 ```
 report-generator-api/
+├── .github/             # workflows de CI/CD
 ├── api/                 # serviço FastAPI
+│   ├── Dockerfile
 │   └── app/
-│       ├── core/        # dependências (DB), Redis async e segurança (JWT/senha)
+│       ├── core/        # dependências (DB), Redis async, segurança e observabilidade
 │       ├── routers/     # health, auth, reports, websocket
 │       ├── schemas/     # modelos Pydantic
 │       └── services/    # fila, storage, progresso
@@ -52,14 +54,15 @@ report-generator-api/
 │   ├── Dockerfile.lambda # worker como Lambda container
 │   ├── lambda_handler.py # trigger SQS com partial batch
 │   └── src/             # main (loop), geradores, S3, progresso
-├── shared/              # config, models SQLAlchemy, enums, clientes AWS
-├── infra/               # compose dev/prod, localstack_init.sh, terraform/
+├── shared/              # config, models, enums, clientes AWS, logging e tracing
+├── infra/               # compose dev/prod, nginx.conf, localstack_init.sh, terraform/
 ├── migrations/          # Alembic
 ├── scripts/             # seed_data.py, deploy_ec2.sh
 ├── tests/               # pytest (integration/ exige serviços reais)
 ├── alembic.ini
-├── Dockerfile(s) em api/ e worker/
-└── Makefile
+├── pyproject.toml       # configuração de ruff e pytest
+├── Makefile
+└── README.md
 ```
 
 ## Rodando localmente (Docker)
@@ -123,7 +126,7 @@ Tipos de relatório disponíveis após o seed: `sales_csv`, `sales_xlsx`, `sales
 ## Testes
 
 ```bash
-pytest -q                 # unitários (Sem docker, sem serviços)
+pytest -q                 # unitários (sem Docker, sem serviços)
 pytest -m integration     # fluxo real API -> SQS -> worker -> S3 -> Postgres/Redis
 ```
 
@@ -197,6 +200,6 @@ Na função, configure o trigger SQS com **Report batch item failures** habilita
 
 ## Próximos passos
 
-- Tracing distribuído já ligado via OTLP; falta um backend de métricas/traces gerenciado em produção.
+- Backend gerenciado de métricas/traces em produção (o tracing OTLP já é opcional via variável de ambiente).
 - Mais provedores de relatório e retenção/limpeza automática de relatórios antigos.
 - Autoscaling real (métricas de CPU/fila) em vez de réplicas fixas.

@@ -102,7 +102,6 @@ def test_process_message_completes(worker_env):
         "progress": 100,
         "file_url": f"/api/v1/reports/{task_id}/download",
     }
-    # progresso intermediário reportado durante a geração
     assert any(event["progress"] not in (0, 100) for event in events)
 
 
