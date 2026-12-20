@@ -42,6 +42,15 @@ services:
       timeout: 5s
       retries: 20
 
+  # Coletor/UI de traces para desenvolvimento (http://localhost:16686).
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+
   # Roda uma vez: cria as filas (com DLQ) e o bucket no LocalStack.
   localstack-init:
     image: amazon/aws-cli:latest
@@ -75,6 +84,7 @@ services:
       S3_ENDPOINT_URL: http://localstack:4566
       S3_PUBLIC_ENDPOINT_URL: http://localhost:4566
       S3_BUCKET: report-outputs
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
     ports:
       - "8000:8000"
     volumes:

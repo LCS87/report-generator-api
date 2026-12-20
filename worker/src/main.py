@@ -6,15 +6,17 @@ from pathlib import Path
 from uuid import UUID
 
 from shared.aws import get_queue_url, sqs_client
-from shared.db import SessionLocal
+from shared.db import SessionLocal, engine
 from shared.enums import ReportStatus
 from shared.logging import configure_logging
 from shared.models import ReportRequest
+from shared.tracing import configure_tracing
 from worker.src.progress_tracker import update_progress
 from worker.src.report_generator import EXTENSIONS, generate_report
 from worker.src.s3_handler import upload_file
 
 configure_logging()
+configure_tracing("report-generator-worker", engine=engine)
 logger = logging.getLogger("worker")
 
 MAX_RETRIES = 3
