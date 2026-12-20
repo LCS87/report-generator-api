@@ -1,0 +1,11 @@
+# Imagem de container para AWS Lambda (worker). Build a partir da raiz do repo:
+#   docker build -f worker/Dockerfile.lambda -t report-generator-worker-lambda .
+FROM public.ecr.aws/lambda/python:3.12
+
+COPY worker/requirements.txt ${LAMBDA_TASK_ROOT}/requirements.txt
+RUN pip install --no-cache-dir -r ${LAMBDA_TASK_ROOT}/requirements.txt
+
+COPY shared ${LAMBDA_TASK_ROOT}/shared
+COPY worker ${LAMBDA_TASK_ROOT}/worker
+
+CMD ["worker.lambda_handler.handler"]

@@ -47,7 +47,10 @@ report-generator-api/
 │       ├── schemas/     # modelos Pydantic
 │       └── services/    # fila, storage, progresso
 ├── worker/              # consumidor SQS
-│   └── src/             # main (loop), gerador de relatório, S3, progresso
+│   ├── Dockerfile
+│   ├── Dockerfile.lambda # worker como Lambda container
+│   ├── lambda_handler.py # trigger SQS com partial batch
+│   └── src/             # main (loop), geradores, S3, progresso
 ├── shared/              # config, models SQLAlchemy, enums, clientes AWS
 ├── infra/               # docker-compose.yml + localstack_init.sh
 ├── migrations/          # Alembic
@@ -149,9 +152,18 @@ O CD usa **OIDC** (sem chaves estáticas). Configure no repositório:
 
 Pré-requisitos na AWS: os repositórios ECR precisam existir antes do primeiro push.
 
+## Worker como Lambda (container)
+
+```bash
+docker build -f worker/Dockerfile.lambda -t report-generator-worker-lambda .
+# publique no ECR e crie a função Lambda apontando para a imagem
+```
+
+Na função, configure o trigger SQS com **Report batch item failures** habilitado (o handler devolve `batchItemFailures`), `batchSize` pequeno e timeout maior que o visibility timeout da fila. Em Lambda o pool de conexões do banco usa `NullPool` automaticamente. Limites: 15 min por execução e cold start; para relatórios longos prefira ECS/Fargate. Redis/Postgres em VPC exigem NAT ou VPC endpoints.
+
 ## Próximos passos
 
 - Testes de integração ponta a ponta (LocalStack + Postgres no CI).
 - Métricas (Prometheus/CloudWatch), logs estruturados e tracing.
 - Deploy contínuo: da ECR para EC2/ECS no CD e infraestrutura com Terraform.
-- Worker como Lambda container *ou* ECS/Fargate (Lambda tem limite de 15 min e cold start).
+- Observabilidade de produção e alarmes na DLQ.
