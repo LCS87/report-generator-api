@@ -20,7 +20,7 @@ POST /api/v1/reports/generate
                                             [ Worker ]
                                               │  ▼ status/progresso no Redis (hash + TTL)
                                               │  ▼ publica no canal Pub/Sub
-                                              │  ▼ gera CSV em chunks
+                                              │  ▼ gera o arquivo (CSV/Excel/PDF)
                                               ▼
                                             S3 ──▶ URL pré-assinada no /download
                                                   │
@@ -105,6 +105,8 @@ WebSocket: `ws://localhost:8000/ws/<task_id>?token=<jwt>` recebe `{status, progr
 | GET | `/health/live` | Processo vivo |
 | GET | `/health/ready` | DB e Redis acessíveis |
 
+Tipos de relatório disponíveis após o seed: `sales_csv`, `sales_xlsx`, `sales_pdf`.
+
 ## Desenvolvimento sem Docker
 
 ```bash
@@ -149,8 +151,7 @@ Pré-requisitos na AWS: os repositórios ECR precisam existir antes do primeiro 
 
 ## Próximos passos
 
-- Testes do worker (idempotência, retry, DLQ) e testes de integração ponta a ponta.
-- Mais tipos de relatório (Excel/PDF) e geração em streaming para volumes grandes.
+- Testes de integração ponta a ponta (LocalStack + Postgres no CI).
 - Métricas (Prometheus/CloudWatch), logs estruturados e tracing.
 - Deploy contínuo: da ECR para EC2/ECS no CD e infraestrutura com Terraform.
 - Worker como Lambda container *ou* ECS/Fargate (Lambda tem limite de 15 min e cold start).

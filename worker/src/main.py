@@ -10,7 +10,7 @@ from shared.db import SessionLocal
 from shared.enums import ReportStatus
 from shared.models import ReportRequest
 from worker.src.progress_tracker import update_progress
-from worker.src.report_generator import generate_sales_report
+from worker.src.report_generator import EXTENSIONS, generate_report
 from worker.src.s3_handler import upload_file
 
 logging.basicConfig(
@@ -54,14 +54,17 @@ def process_message(body: str) -> bool:
             update_progress(task_id, status=ReportStatus.PROCESSING.value, progress=0)
 
             with tempfile.TemporaryDirectory() as tmp_dir:
-                destination = Path(tmp_dir) / f"{task_id}.csv"
-                generate_sales_report(
+                report_type = report_request.report_type.slug
+                extension = EXTENSIONS.get(report_type, ".dat")
+                destination = Path(tmp_dir) / f"{task_id}{extension}"
+                generate_report(
+                    report_type,
                     destination,
                     lambda progress: update_progress(
                         task_id, status=ReportStatus.PROCESSING.value, progress=progress
                     ),
                 )
-                s3_key = f"reports/{task_id}.csv"
+                s3_key = f"reports/{task_id}{extension}"
                 upload_file(destination, s3_key)
                 file_size = destination.stat().st_size
 

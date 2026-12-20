@@ -15,6 +15,16 @@ REPORT_TYPES = [
         "name": "Vendas (CSV)",
         "description": "Relatório de vendas sintético em CSV, gerado em chunks.",
     },
+    {
+        "slug": "sales_xlsx",
+        "name": "Vendas (Excel)",
+        "description": "Mesmo dados em XLSX, escrito em modo write-only.",
+    },
+    {
+        "slug": "sales_pdf",
+        "name": "Resumo de vendas (PDF)",
+        "description": "Resumo agregado por produto em PDF.",
+    },
 ]
 
 
